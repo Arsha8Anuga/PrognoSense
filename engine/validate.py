@@ -20,9 +20,13 @@ def validate(df: pd.DataFrame, bundle=None) -> dict:
 
     angka = df.drop(columns='unit').apply(pd.to_numeric, errors='coerce')
     bukan = angka.isna() & ~kosong.drop(columns='unit')
-    for kode, mask, pesan in [('nilai_kosong', kosong, 'Sel kosong.'), ('bukan_angka', bukan, 'Sel bukan angka.')]:
+    for kode, mask, pesan in [
+        ('nilai_kosong', kosong, 'Sel kosong.'),
+        ('bukan_angka', bukan, 'Sel bukan angka.'),
+        ('angka_tidak_finit', np.isinf(angka), 'Angka harus bernilai terbatas.'),
+    ]:
         baris, kolom = np.nonzero(mask.to_numpy())
-        for b, k in list(zip(baris, kolom))[:MAKS_DETAIL]:
+        for b, k in zip(baris[:MAKS_DETAIL], kolom[:MAKS_DETAIL]):
             hasil['error'].append({'kode': kode, 'baris': int(b) + 1, 'kolom': mask.columns[k], 'pesan': pesan})
     if hasil['error']:
         return hasil

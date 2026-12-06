@@ -13,18 +13,20 @@ router = APIRouter()
 
 def baca_file(isi: bytes) -> pd.DataFrame:
     """CSV dengan header Kontrak 2, atau file NASA tanpa header (dipisah spasi)."""
-    teks = isi.decode('utf-8', errors='replace')
+    teks = isi.decode('utf-8-sig', errors='replace')
     baris1 = teks.lstrip().split('\n', 1)[0]
     if any(c.isalpha() for c in baris1.replace('e', '').replace('E', '')):    # ada header (abaikan notasi 1e-3)
-        return pd.read_csv(io.StringIO(teks), sep=None, engine='python', dtype=str)
+        df = pd.read_csv(io.StringIO(teks), sep=None, engine='python', dtype=str, skipinitialspace=True)
+        df.columns = df.columns.str.strip()
+        return df
     return pd.read_csv(io.StringIO(teks), sep=r'[\s,]+', engine='python', header=None, dtype=str)
 
 
 @router.post('/prediksi')
-async def prediksi(file: UploadFile = File(...), rasio: int = Form(100), sampai_rusak: bool = Form(False)):
+def prediksi(file: UploadFile = File(...), rasio: int = Form(100), sampai_rusak: bool = Form(False)):
     if (e := cek_rasio(rasio)):
         return e
-    isi = await file.read()
+    isi = file.file.read(config.BATAS_FILE + 1)
     if len(isi) > config.BATAS_FILE:
         return galat(413, 'file_terlalu_besar', 'Ukuran file maksimal 20 MB.')
     try:

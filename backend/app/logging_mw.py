@@ -1,24 +1,40 @@
-import time
 import json
+import logging
+import time
+from contextlib import contextmanager
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
 from starlette.middleware.base import BaseHTTPMiddleware
+
+
+@contextmanager
+def request_logger(log_dir):
+    path = Path(log_dir) / 'requests.jsonl'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(path, maxBytes=10 * 1024 * 1024, backupCount=3,
+                                  encoding='utf-8', delay=True)
+    logger = logging.Logger(__name__)
+    logger.addHandler(handler)
+    try:
+        yield logger
+    finally:
+        handler.close()
+
 
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
-        start_time = time.time()
+        endpoint = request.url.path
+        if endpoint == '/health':
+            return await call_next(request)
+
+        start_time = time.monotonic()
         response = await call_next(request)
-        duration = round((time.time() - start_time) * 1000, 2)
-        
         log_entry = {
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "endpoint": request.url.path,
-            "status": response.status_code,
-            "duration_ms": duration
+            'timestamp': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+            'endpoint': endpoint,
+            'status': response.status_code,
+            'duration_ms': round((time.monotonic() - start_time) * 1000, 2),
         }
-        
-        try:
-            with open("logs/requests.jsonl", "a") as f:
-                f.write(json.dumps(log_entry) + "\n")
-        except Exception:
-            pass
-            
+        request.app.state.request_logger.info(json.dumps(log_entry))
         return response

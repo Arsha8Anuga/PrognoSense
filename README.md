@@ -111,20 +111,56 @@ Data mentah NASA tidak di-commit. Versi library yang dipakai saat training terca
 
 ## Deploy dengan Portainer
 
-1. Portainer → **Stacks → Add stack → Repository**
-2. Repository URL: `https://github.com/Arsha8Anuga/PrognoSense`, Compose path: `docker-compose.yml`
-3. **Environment variables** (opsional):
+Buka **Stacks → Add stack → Git Repository**. Gunakan URL `https://github.com/Arsha8Anuga/PrognoSense.git`, pilih branch `main`, lalu isi **Compose path** sesuai target.
 
-   | Variabel | Default | Fungsi |
-   | --- | --- | --- |
-   | `PORT` | `8080` | Port di server yang membuka web |
-   | `CORS_ORIGIN` | `*` | Asal yang boleh memanggil API langsung |
+| Target | Compose path | Sumber image |
+| --- | --- | --- |
+| Docker Standalone lokal di host Portainer | `docker-compose.yml` | Build dari repo saat deploy |
+| Docker Standalone remote, misalnya lewat Portainer Agent | `docker-compose.portainer.yml` | Pull dari registry |
+| Docker Swarm | `docker-compose.swarm.yml` | Pull dari registry |
 
-4. Deploy, lalu buka `http://<ip-server>:<PORT>`
+Atur variabel pada bagian **Environment variables** di Portainer.
 
-Hanya container `frontend` (nginx) yang membuka port; `backend` hanya bisa diakses lewat nginx. Model dan data hasil ikut dibangun ke dalam image backend, jadi untuk memperbarui model cukup push ke Git lalu **Pull and redeploy**. Log permintaan disimpan di volume `logs` (`requests.jsonl`).
+| Variabel | Default | Fungsi |
+| --- | --- | --- |
+| `BIND_ADDRESS` | `127.0.0.1` | Alamat host Docker untuk membuka frontend pada Standalone. Isi dengan IP LAN/VPN host agar perangkat lain bisa mengaksesnya. |
+| `PORT` | `8080` | Port frontend pada Standalone. |
+| `CORS_ORIGIN` | Kosong | Origin lintas situs yang boleh membaca API, misalnya `https://dashboard.example.org`. Frontend bawaan dan API memakai origin yang sama. |
+| `BACKEND_IMAGE`, `FRONTEND_IMAGE` | Wajib pada remote dan Swarm | Nama image lengkap dengan registry dan tag build. |
 
-Tanpa Portainer: `PORT=8080 docker compose up -d --build`.
+Pada Standalone, buka `http://<BIND_ADDRESS>:<PORT>` setelah deploy. Dengan alamat default, uji dari host Docker. Pada Swarm, stack memakai jaringan overlay `<nama-stack>_default`. Sambungkan reverse proxy ke jaringan itu dan arahkan ke `http://frontend:80`. Untuk akses dari internet, pasang HTTPS, autentikasi, dan pembatasan laju request upload di reverse proxy.
+
+Permintaan API masuk lewat Nginx. File `requests.jsonl` tersimpan di volume `logs`, berotasi pada 10 MiB dengan tiga arsip, dan melewati pemeriksaan `/health`. Pada Swarm, volume bawaan berada di node yang menjalankan backend.
+
+### Membuat image untuk Docker remote atau Swarm
+
+Jalankan dari root repo di mesin build dengan Docker. Sesuaikan namespace registry dan pastikan arsitektur image cocok dengan server tujuan.
+
+```bash
+REGISTRY=ghcr.io/arsha8anuga
+TAG=$(git rev-parse --short HEAD)
+BACKEND_IMAGE="$REGISTRY/prognosense-backend:$TAG"
+FRONTEND_IMAGE="$REGISTRY/prognosense-frontend:$TAG"
+
+docker login ghcr.io
+docker build -f backend/Dockerfile -t "$BACKEND_IMAGE" .
+docker build -t "$FRONTEND_IMAGE" frontend
+docker push "$BACKEND_IMAGE"
+docker push "$FRONTEND_IMAGE"
+```
+
+Masukkan kedua nama image ke Portainer. Tambahkan kredensial registry di Portainer jika image privat. Saat kode, model, atau data hasil berubah, build dan push dengan tag commit baru sebelum memperbarui stack.
+
+### Uji di Docker Standalone
+
+```bash
+docker compose config --quiet
+docker compose up -d --build --wait
+curl -fsS http://127.0.0.1:8080/health
+curl -fsS 'http://127.0.0.1:8080/api/armada?rasio=100'
+```
+
+Periksa `status: ok` dan `model_version: v1` di respons health, lalu buka dashboard dan coba satu upload dari browser.
 
 ## API
 
@@ -132,7 +168,7 @@ Tanpa Portainer: `PORT=8080 docker compose up -d --build`.
 | --- | --- |
 | `GET /health` | Status, versi model, waktu dimuat |
 | `GET /api/armada?rasio=100` | Ringkasan dan daftar mesin kelompok C |
-| `GET /api/mesin/{unit}?rasio=100` | Lintasan per siklus satu mesin (mis. `FD004_17`) |
+| `GET /api/mesin/{unit}?rasio=100` | Lintasan per siklus satu mesin (mis. `FD002_203`) |
 | `GET /api/kondisi` | Hasil clustering kondisi dan tahap kesehatan |
 | `GET /api/evaluasi` | Perbandingan model RUL, strategi, kurva reward, policy |
 | `POST /api/prediksi` | Upload CSV/TXT (`file`, `rasio`, `sampai_rusak`) → validasi + prediksi |

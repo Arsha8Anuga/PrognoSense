@@ -1,0 +1,39 @@
+# Docker Standalone remote. Siapkan dan push kedua image ke registry sebelum deploy.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  backend:
+    image: "${BACKEND_IMAGE:?Isi BACKEND_IMAGE dengan nama dan tag image backend}"
+    environment:
+      MODEL_DIR: models/v1
+      DATA_DIR: data/results
+      LOG_DIR: logs
+      CORS_ORIGIN: "${CORS_ORIGIN:-}"
+    volumes:
+      - logs:/app/logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    logging: *logging
+    restart: unless-stopped
+
+  frontend:
+    image: "${FRONTEND_IMAGE:?Isi FRONTEND_IMAGE dengan nama dan tag image frontend}"
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *logging
+    restart: unless-stopped
+
+volumes:
+  logs:

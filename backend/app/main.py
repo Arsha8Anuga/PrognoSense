@@ -6,19 +6,22 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import config
 from .deps import BUNDLE, muat_model
-from .logging_mw import RequestLoggingMiddleware
+from .logging_mw import RequestLoggingMiddleware, request_logger
 from .routers import analisis, armada, prediksi
 
 
 @asynccontextmanager
 async def lifespan(app):
-    os.makedirs(config.LOG_DIR, exist_ok=True)
-    muat_model()          # sekali saat startup (Kontrak 5)
-    yield
+    with request_logger(config.LOG_DIR) as logger:
+        app.state.request_logger = logger
+        muat_model()          # sekali saat startup (Kontrak 5)
+        yield
 
 
 app = FastAPI(title='PrognoSense API', version='1.0.0', lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=[os.getenv('CORS_ORIGIN', '*')], allow_methods=['*'], allow_headers=['*'])
+cors_origin = os.getenv('CORS_ORIGIN', '')
+app.add_middleware(CORSMiddleware, allow_origins=[cors_origin] if cors_origin else [],
+                   allow_methods=['*'], allow_headers=['*'])
 app.add_middleware(RequestLoggingMiddleware)
 
 
